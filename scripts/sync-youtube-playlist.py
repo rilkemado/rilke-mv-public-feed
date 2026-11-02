@@ -44,9 +44,31 @@ def fetch_page(key, token=""):
     return payload
 
 
+def parse_published(value):
+    """Parse YouTube's contentDetails.videoPublishedAt; None when absent or invalid."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def newest_first(ranked):
+    """Order by the video's own publish date, newest first (not the playlist-add date).
+
+    Ties keep playlist order. Videos without a usable date follow the dated ones,
+    in playlist order, so a missing date never pushes an entry to the top.
+    """
+    dated = sorted((r for r in ranked if r[1] is not None), key=lambda r: (-r[1].timestamp(), r[0]))
+    undated = [r for r in ranked if r[1] is None]
+    return [r[2] for r in dated + undated]
+
+
 def collect(key, reader=fetch_page):
     """Fetch all API pages, dropping unavailable entries and duplicates."""
-    videos = []
+    ranked = []
     seen_ids = set()
     seen_tokens = set()
     token = ""
@@ -68,12 +90,12 @@ def collect(key, reader=fetch_page):
             if title.lower() in UNAVAILABLE or video_id in seen_ids:
                 continue
             seen_ids.add(video_id)
-            videos.append({
+            ranked.append((len(ranked), parse_published(details.get("videoPublishedAt")), {
                 "id": video_id,
                 "title": title[:180],
                 "thumbnail": f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg",
                 "url": f"https://www.youtube.com/watch?v={video_id}",
-            })
+            }))
         nxt = page.get("nextPageToken") or ""
         if not nxt:
             break
@@ -83,9 +105,9 @@ def collect(key, reader=fetch_page):
         token = nxt
     else:
         raise ValueError("Playlist pagination limit exceeded")
-    if not videos:
+    if not ranked:
         raise ValueError("No accessible public MV entries; previous catalog retained")
-    return videos
+    return newest_first(ranked)
 
 
 def save(videos, dest=OUTPUT, dry_run=False):
