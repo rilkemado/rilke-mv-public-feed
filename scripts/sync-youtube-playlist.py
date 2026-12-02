@@ -68,12 +68,16 @@ def collect(key, reader=fetch_page):
             if title.lower() in UNAVAILABLE or video_id in seen_ids:
                 continue
             seen_ids.add(video_id)
-            videos.append({
+            entry = {
                 "id": video_id,
                 "title": title[:180],
                 "thumbnail": f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg",
                 "url": f"https://www.youtube.com/watch?v={video_id}",
-            })
+            }
+            published = details.get("videoPublishedAt")
+            if isinstance(published, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}T.*", published):
+                entry["date"] = published[:10]
+            videos.append(entry)
         nxt = page.get("nextPageToken") or ""
         if not nxt:
             break
